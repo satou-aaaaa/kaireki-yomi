@@ -39,19 +39,37 @@
   // part:pickN:begin（shared-workflows の template/parts/data/pickN.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
   function pickN(R, a, n) { return shuffle(R, a).slice(0, n); }
   // part:pickN:end
+  // part:freshTag:begin（shared-workflows の template/parts/data/freshTag.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function freshTag(tag, from) { const m = /\|(\d{4}-\d\d-\d\d):/.exec(String(tag || "")); return !m || m[1] >= from; }
+  // part:freshTag:end
+  // part:wrongByRank:begin（shared-workflows の template/parts/data/wrongByRank.js の写し。ここでは直さない。node scripts/sync-template.mjs で写す）
+  function wrongByRank(R, ans, pool, n) { const u = [...new Set(pool)].filter((v) => v !== ans), lo = u.filter((v) => v < ans), hi = u.filter((v) => v > ans); if (lo.length + hi.length < n) return pickN(R, u, n); const a = Math.max(0, n - hi.length), b = Math.min(n, lo.length), r = a + Math.floor(R() * (b - a + 1)); return [...pickN(R, lo, r), ...pickN(R, hi, n - r)]; }
+  // part:wrongByRank:end
   const MEDIA = { hi: "改暦の日付", yobi: "暦の呼び名", jikoku: "時刻と会計", kyu: "旧暦のしくみ", rekki: "改暦のあとの暦", wake: "改暦のわけ" };
 
+  // 2026-12-26 以降の日と練習：選び肢が数（「明治9年」など）なら、正解より小さい選び肢の数を同じ割合で決める（正解が大きさの真ん中に集まる偏り 176/218 を直す）。過去の日は変えない
+  // （QA が 2026-12-25 を固定しているので 12-26 から。候補は、正解にならない年・数を、上と下に足した）
+  const FRESH_FROM = "2026-12-26";
+  let freshNow = false;
+  const numOf = (o) => { const ms = String(o).match(/\d+/g); return ms && ms.length === 1 ? Number(ms[0]) : NaN; };
+  const NEW_WS = new Set(["明治7年", "明治8年", "約320日", "約310日", "2回", "4回", "明治43年暦まで", "明治44年暦まで", "2493年", "2413年"]); // 12-26 から足した候補（それ以前の日の選び肢には使わない）
+  function wrongOf(R, ans, ws, n) {
+    const vals = [ans, ...ws].map(numOf);
+    if (!freshNow) return pickN(R, ws.filter((x) => !NEW_WS.has(x)), n);
+    if (vals.some(isNaN) || new Set(vals).size !== vals.length) return pickN(R, ws, n);
+    return wrongByRank(R, numOf(ans), ws.map(numOf), n).map((v) => ws.find((x) => numOf(x) === v));
+  }
   // 1問の作り方。sit：問いの言い方3つ、ans：答え、ws：まちがいの選び肢の候補（やさしいは2つ、ほかは3つ使う）
   function fact(media, sit, ans, ws) {
     return (R, lv) => {
-      const si = ri(R, 0, sit.length - 1), ds = pickN(R, ws, lv === 0 ? 2 : 3);
+      const si = ri(R, 0, sit.length - 1), ds = wrongOf(R, ans, ws, lv === 0 ? 2 : 3);
       return { type: "fact", media, q: sit[si], opts: shuffle(R, [ans, ...ds]), ans, rev: false, v: `${si}:${ds.map((d) => ws.indexOf(d)).join(".")}` };
     };
   }
   // 向きが2つある問題：dirs は [{ sit, ans, ws }, ...]。どちらの向きかも種で決める
   function dual(media, dirs) {
     return (R, lv) => {
-      const t = ri(R, 0, dirs.length - 1), d = dirs[t], si = ri(R, 0, d.sit.length - 1), ds = pickN(R, d.ws, lv === 0 ? 2 : 3);
+      const t = ri(R, 0, dirs.length - 1), d = dirs[t], si = ri(R, 0, d.sit.length - 1), ds = wrongOf(R, d.ans, d.ws, lv === 0 ? 2 : 3);
       return { type: "fact", media, q: d.sit[si], opts: shuffle(R, [d.ans, ...ds]), ans: d.ans, rev: false, v: `${t}.${si}:${ds.map((x) => d.ws.indexOf(x)).join(".")}` };
     };
   }
@@ -90,16 +108,16 @@
     K("nichiyo", 1, "shin", "rekki", "日曜日が休日になった年", "改暦のあとも、しばらく別の休みでした。", "休日は1と6のつく日のままで、日曜日が休日になったのは明治9年です。",
       "「暦Wiki」は、休日は1と6のつく日のままで、日曜日が休日になったのは明治9年としています。", ["meiji"],
       fact(MEDIA.rekki, ["日曜日が休日になったのは、いつ？", "改暦のあと、日曜日が休日になったのは何年？", "休日が日曜日になった年は？"], "明治9年",
-        ["明治6年", "明治5年", "明治12年", "明治22年", "明治31年"])),
+        ["明治6年", "明治5年", "明治12年", "明治22年", "明治31年", "明治7年", "明治8年"])),
     // ---- むずかしい ----
     K("heikin", 2, "kyu", "kyu", "太陰暦の1年", "月の満ち欠けだけで決めた暦の1年です。", "太陰暦の1年は約354日で、太陽年より約11日短くなります。",
       "「暦Wiki」は、太陰暦の1年は約354日で、太陽年より約11日短く、約3年で約1か月ずれるとしています。", ["luni"],
       fact(MEDIA.kyu, ["月の満ち欠けだけで月を決める太陰暦の1年は、約何日？", "太陰暦の1年の長さは？", "太陰暦で、1年は約何日にあたる？"], "約354日",
-        ["約365日", "約330日", "約400日", "約300日", "約377日"])),
+        ["約365日", "約330日", "約400日", "約300日", "約377日", "約320日", "約310日"])),
     K("meton", 2, "kyu", "kyu", "うるう月を入れる周期", "うるう月の入れ方に、昔から知られた周期があります。", "19年に7回うるう月を入れる周期を、十九年七閏といいます。",
       "「暦Wiki」は、19年に7回うるう月を入れる十九年七閏（メトン周期）を解説しています。", ["luni"],
       fact(MEDIA.kyu, ["十九年七閏（メトン周期）では、19年に何回うるう月を入れる？", "メトン周期で、19年に入れるうるう月の数は？", "十九年七閏という周期は、19年に何回うるう月を入れる？"], "7回",
-        ["3回", "12回", "5回", "10回", "19回"])),
+        ["3回", "12回", "5回", "10回", "19回", "2回", "4回"])),
     K("tenpo", 2, "kyu", "kyu", "厳密な旧暦", "明治5年まで使われた暦です。", "厳密な旧暦は、明治5年まで使われた天保暦による暦です。",
       "「暦Wiki」は、厳密な旧暦は明治5年まで用いられた天保暦法による暦だとしています。", ["luni", "meiji"],
       fact(MEDIA.kyu, ["厳密な旧暦とは、明治5年まで使われたどの暦？", "旧暦といえば、明治5年まで用いられたどの暦法の暦？", "明治5年まで使われていた暦は？"], "天保暦",
@@ -107,7 +125,7 @@
     K("heiki", 2, "shin", "rekki", "旧暦の書き添え", "改暦のあとも、暦に旧暦が書かれました。", "旧暦の併記は明治42年暦まで続きました。",
       "「暦Wiki」は、改暦のあとも旧暦を併記することが明治42年暦まで続いたとしています。", ["meiji", "luni"],
       fact(MEDIA.rekki, ["改暦のあとも暦に旧暦を書き添えることが続いたのは、何年の暦まで？", "旧暦の併記が続いたのは、何年の暦まで？", "暦に旧暦を併記するのが終わったのは、何年の暦から？"], "明治42年暦まで",
-        ["明治9年暦まで", "明治22年暦まで", "明治31年暦まで", "明治45年暦まで", "大正5年暦まで"])),
+        ["明治9年暦まで", "明治22年暦まで", "明治31年暦まで", "明治45年暦まで", "大正5年暦まで", "明治43年暦まで", "明治44年暦まで"])),
     K("setsuyaku", 2, "toki", "wake", "給料の節約", "改暦のわけの1つはお金でした。", "うるう月の分と12月の分で、合計2か月分を節約しました。",
       "「暦Wiki」は、月給制だった政府が、うるう月の1か月分と2日だけの12月の分、合計2か月分を節約したとしています。", ["meiji"],
       fact(MEDIA.wake, ["改暦の理由の1つとして、政府が給料の支払いを減らせたのは、あわせて何か月分？", "月給制の政府が、改暦で節約できたとされる給料は、合計で何か月分？", "改暦で、うるう月と2日だけの12月の給料を払わずにすんだのは、合計何か月分？"], "2か月分",
@@ -115,7 +133,7 @@
     K("kouki", 2, "toki", "rekki", "皇紀", "改暦最初の暦に入った、年の数え方です。", "神武天皇の即位から数える皇紀で、明治6年は紀元2533年です。",
       "「日本の暦」は、神武天皇の即位から数える皇紀で、明治6年は紀元2533年としています。", ["ndl"],
       fact(MEDIA.rekki, ["神武天皇の即位から数える皇紀で、明治6年は紀元何年？", "改暦最初の暦にあった皇紀では、明治6年は紀元何年？", "明治6年は、皇紀（紀元）で何年？"], "2533年",
-        ["2473年", "2593年", "2433年", "2633年", "2573年"])),
+        ["2473年", "2593年", "2433年", "2633年", "2573年", "2493年", "2413年"])),
   ];
   const BY = Object.fromEntries(KINDS.map((k) => [k.id, k]));
   const kindsOf = (lv) => KINDS.filter((k) => k.lv === lv).map((k) => k.id);
@@ -131,7 +149,9 @@
   function make(tag) {
     const [kind] = String(tag).split("|"), k = Object.prototype.hasOwnProperty.call(BY, kind) ? BY[kind] : null;
     if (!k) return null;
-    const p = k.make(rng(seedOf(tag)), k.lv), grp = k.grp || null;
+    freshNow = freshTag(tag, FRESH_FROM);
+    const p = k.make(rng(seedOf(tag)), k.lv); freshNow = false;
+    const grp = k.grp || null;
     return { tag, kind, lv: k.lv, name: k.name, look: k.look, key: k.key, why: k.why, ...p, grp, gwhy: grp ? GRP_WHY[grp] : "", src: [...new Set([...k.src, ...(grp ? GSRC[grp] : [])])].map((s) => SRC[s]) };
   }
   const keyOf = (P) => `${P.kind}:${P.q}:${P.opts.slice().sort().join("/")}`;
